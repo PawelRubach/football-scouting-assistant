@@ -1,41 +1,48 @@
-import streamlit as st
-import pandas as pd
-import sys
-import plotly.graph_objects as go
 
+import sys
 from pathlib import Path
 
-# Project root
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+# --- PROJECT CONFIGURATION ---
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.similarity import (
-    load_player_data,
-    filter_players,
+    FEATURE_GROUPS,
     build_similarity_matrix,
+    filter_players,
     find_similar_players,
-    FEATURE_GROUPS
+    load_player_data,
 )
 
-# Page configuration
+
+# --- PAGE CONFIGURATION ---
+
 st.set_page_config(
     page_title="Offensive Player Similarity Engine",
     page_icon="⚽",
-    layout="wide"
+    layout="wide",
 )
 
-# Application title
-st.title("⚽ Offensive Player Similarity Engine")
+st.title("Offensive Player Similarity Engine")
 
 st.caption(
     "A statistical scouting tool for identifying similar offensive players "
     "across Poland, Czechia and Denmark."
 )
 
+
+# --- DATA LOADING ---
+
 @st.cache_data
 def load_data():
+    """Load and filter player data."""
     players = load_player_data()
     players = filter_players(players)
 
@@ -44,30 +51,33 @@ def load_data():
 
 @st.cache_data
 def calculate_similarity(players):
+    """Calculate the player similarity matrix."""
     return build_similarity_matrix(players)
 
 
-# Load player data
 players_df = load_data()
-
-# Calculate similarity matrix
 similarity_matrix = calculate_similarity(players_df)
 
 st.success(f"Successfully loaded {len(players_df)} forwards.")
 
 
+# --- PLAYER SELECTION ---
+
 st.subheader("Player Selection")
 
-# Resetujemy indeks, aby każdemu zawodnikowi przypisać
-# unikalną pozycję zgodną z kolejnością w macierzy podobieństwa.
+# Reset the index to align player positions with the similarity matrix.
 player_options = players_df.reset_index(drop=True).copy()
 
 
-# Tworzenie etykiet wyświetlanych w wyszukiwarce
 def format_player_option(player_idx):
+    """Format player information for selection widgets."""
     player = player_options.iloc[player_idx]
 
-    nationality = str(player["nationality"]) if pd.notna(player["nationality"]) else "Unknown"
+    nationality = (
+        str(player["nationality"])
+        if pd.notna(player["nationality"])
+        else "Unknown"
+    )
 
     return (
         f"{player['full_name']} | "
@@ -79,26 +89,24 @@ def format_player_option(player_idx):
 search_mode = st.radio(
     "Choose search method:",
     ["Search by player name", "Search by league and club"],
-    horizontal=True
+    horizontal=True,
 )
 
 if search_mode == "Search by player name":
-
     selected_player_idx = st.selectbox(
         "Search player:",
         options=list(range(len(player_options))),
         format_func=format_player_option,
-        key="player_search_by_name"
+        key="player_search_by_name",
     )
 
-elif search_mode == "Search by league and club":
-
+else:
     col1, col2 = st.columns(2)
 
     with col1:
         selected_league = st.selectbox(
             "Select league:",
-            options=sorted(player_options["league_name"].unique())
+            options=sorted(player_options["league_name"].unique()),
         )
 
     league_players = player_options[
@@ -108,7 +116,7 @@ elif search_mode == "Search by league and club":
     with col2:
         selected_club = st.selectbox(
             "Select club:",
-            options=sorted(league_players["Current Club"].dropna().unique())
+            options=sorted(league_players["Current Club"].dropna().unique()),
         )
 
     club_players = league_players[
@@ -119,15 +127,15 @@ elif search_mode == "Search by league and club":
         "Select player:",
         options=club_players.index.tolist(),
         format_func=format_player_option,
-        key="player_search_by_club"
+        key="player_search_by_club",
     )
 
-# Wybrany zawodnik
-selected_player_row = player_options.iloc[selected_player_idx]
-selected_player = selected_player_row["full_name"]
+
+# --- SELECTED PLAYER PROFILE ---
+
+selected_player_data = player_options.iloc[selected_player_idx]
 
 st.divider()
-
 st.subheader("Selected Player Profile")
 
 col1, col2, col3 = st.columns(3)
@@ -135,68 +143,68 @@ col1, col2, col3 = st.columns(3)
 with col1:
     st.metric(
         "Player",
-        selected_player_row["full_name"]
+        selected_player_data["full_name"],
     )
 
 with col2:
     st.metric(
         "Club",
-        selected_player_row["Current Club"]
+        selected_player_data["Current Club"],
     )
 
 with col3:
     st.metric(
         "League",
-        selected_player_row["league_name"]
+        selected_player_data["league_name"],
     )
 
-st.divider()
 
+# --- SIMILAR PLAYER SEARCH ---
+
+st.divider()
 st.subheader("Similar Players")
 
 similar_players = find_similar_players(
     player_idx=selected_player_idx,
-    players_df=players_df.reset_index(drop=True),
+    players_df=player_options,
     similarity_matrix=similarity_matrix,
-    top_n=5
+    top_n=5,
 )
 
-similar_players = similar_players.rename(columns={
-    "full_name": "Player Name",
-    "league_name": "League",
-    "Current Club": "Club",
-    "similarity": "Similarity Score"
-})
+similar_players = similar_players.rename(
+    columns={
+        "full_name": "Player Name",
+        "league_name": "League",
+        "Current Club": "Club",
+        "similarity": "Similarity Score",
+    }
+)
 
 st.dataframe(
     similar_players,
     width="stretch",
-    hide_index=True
+    hide_index=True,
 )
 
-st.divider()
 
+# --- COMPARISON PLAYER SELECTION ---
+
+st.divider()
 st.subheader("Compare Players")
 
 comparison_player_idx = st.selectbox(
     "Select a player to compare:",
     options=similar_players.index.tolist(),
-    format_func=lambda idx: similar_players.loc[idx, "Player Name"]
+    format_func=lambda idx: similar_players.loc[idx, "Player Name"],
 )
-comparison_player_data = player_options.iloc[comparison_player_idx]
-
-# Pobieramy indeksy obu zawodników
-selected_player_data = player_options.iloc[selected_player_idx]
 
 comparison_player_data = player_options.iloc[comparison_player_idx]
 
+
+# --- PLAYER COMPARISON HEADERS ---
 
 st.divider()
 st.subheader("Player Comparison")
-
-# --------------------------------------------------
-# PLAYER HEADERS
-# --------------------------------------------------
 
 col1, col2 = st.columns(2)
 
@@ -216,16 +224,10 @@ with col2:
         f"{comparison_player_data['league_name']}"
     )
 
-# --------------------------------------------------
-# RADAR CHART - GROUP LEVEL PERCENTILES
-# --------------------------------------------------
+
+# --- FEATURE STANDARDIZATION ---
 
 st.markdown("### Statistical Profile")
-
-
-# --------------------------------------------------
-# RADAR CHART - Z-SCORE PROFILE
-# --------------------------------------------------
 
 all_features = [
     feature
@@ -233,36 +235,40 @@ all_features = [
     for feature in features
 ]
 
-# Calculate the mean and standard deviation for each feature
+# Calculate population statistics for each selected feature.
 feature_means = player_options[all_features].mean()
 feature_stds = player_options[all_features].std(ddof=0)
 
-# Calculate Z-scores
+# Calculate Z-scores relative to the reference population.
 z_scores = (
     (player_options[all_features] - feature_means)
     / feature_stds.replace(0, float("nan"))
 )
 
-# Handle features with zero standard deviation
+# Replace undefined values for features with zero variance.
 z_scores = z_scores.fillna(0)
 
-# Reverse the direction of negative performance indicators
-# Fewer dispossessions = better result
+# Reverse the direction of dispossessions as fewer dispossessions
+# are treated as a positive performance indicator.
 z_scores["dispossesed_per_90_overall"] *= -1
 
-# Calculate average Z-score for each feature group
+
+# --- GROUP-LEVEL PERFORMANCE SCORES ---
+
 group_scores = {}
 
 for group_name, features in FEATURE_GROUPS.items():
     group_scores[group_name] = z_scores[features].mean(axis=1)
 
 
+# --- RADAR CHART CONFIGURATION ---
+
 radar_labels = [
     "Finishing",
     "Passing",
     "Mobility & Activity",
     "Physicality & Duels",
-    "Defending"
+    "Defending",
 ]
 
 radar_keys = [
@@ -270,7 +276,7 @@ radar_keys = [
     "passing",
     "mobility_activity",
     "physicality_duels",
-    "defending"
+    "defending",
 ]
 
 player_a_scores = [
@@ -283,26 +289,33 @@ player_b_scores = [
     for key in radar_keys
 ]
 
-# Close the radar polygons
+# Repeat the first value to close both radar polygons.
 radar_labels_closed = radar_labels + [radar_labels[0]]
 player_a_scores_closed = player_a_scores + [player_a_scores[0]]
 player_b_scores_closed = player_b_scores + [player_b_scores[0]]
 
+
+# --- RADAR CHART ---
+
 fig_radar = go.Figure()
 
-fig_radar.add_trace(go.Scatterpolar(
-    r=player_a_scores_closed,
-    theta=radar_labels_closed,
-    fill="toself",
-    name=selected_player_data["full_name"]
-))
+fig_radar.add_trace(
+    go.Scatterpolar(
+        r=player_a_scores_closed,
+        theta=radar_labels_closed,
+        fill="toself",
+        name=selected_player_data["full_name"],
+    )
+)
 
-fig_radar.add_trace(go.Scatterpolar(
-    r=player_b_scores_closed,
-    theta=radar_labels_closed,
-    fill="toself",
-    name=comparison_player_data["full_name"]
-))
+fig_radar.add_trace(
+    go.Scatterpolar(
+        r=player_b_scores_closed,
+        theta=radar_labels_closed,
+        fill="toself",
+        name=comparison_player_data["full_name"],
+    )
+)
 
 fig_radar.update_layout(
     polar=dict(
@@ -312,7 +325,7 @@ fig_radar.update_layout(
             tickvals=[-2, -1, 0, 1, 2],
             ticktext=["-2", "-1", "0", "+1", "+2"],
             showline=True,
-            showgrid=True
+            showgrid=True,
         )
     ),
     height=550,
@@ -322,15 +335,20 @@ fig_radar.update_layout(
         yanchor="bottom",
         y=-0.15,
         xanchor="center",
-        x=0.5
+        x=0.5,
     ),
-    margin=dict(t=40, b=70, l=50, r=50)
+    margin=dict(
+        t=40,
+        b=70,
+        l=50,
+        r=50,
+    ),
 )
 
 st.plotly_chart(
     fig_radar,
     width="stretch",
-    config={"displayModeBar": False}
+    config={"displayModeBar": False},
 )
 
 st.caption(
@@ -340,9 +358,8 @@ st.caption(
     "above-average performance. Dispossessions are reverse-scored."
 )
 
-# --------------------------------------------------
-# DETAILED GROUPED BAR CHARTS
-# --------------------------------------------------
+
+# --- DETAILED STATISTICAL COMPARISON ---
 
 st.divider()
 st.markdown("### Detailed Statistical Comparison")
@@ -370,11 +387,13 @@ comparison_groups = {
         "Tackles per 90": "tackles_per_90_overall",
         "Interceptions per 90": "interceptions_per_90_overall",
         "Blocks per 90": "blocks_per_90_overall",
-    }
+    },
 }
 
-for group_name, stats in comparison_groups.items():
 
+# --- GROUPED BAR CHARTS ---
+
+for group_name, stats in comparison_groups.items():
     st.markdown(f"#### {group_name}")
 
     stat_names = list(stats.keys())
@@ -392,21 +411,25 @@ for group_name, stats in comparison_groups.items():
 
     fig_bar = go.Figure()
 
-    fig_bar.add_trace(go.Bar(
-        name=selected_player_data["full_name"],
-        x=stat_names,
-        y=player_a_values,
-        text=[f"{value:.2f}" for value in player_a_values],
-        textposition="outside"
-    ))
+    fig_bar.add_trace(
+        go.Bar(
+            name=selected_player_data["full_name"],
+            x=stat_names,
+            y=player_a_values,
+            text=[f"{value:.2f}" for value in player_a_values],
+            textposition="outside",
+        )
+    )
 
-    fig_bar.add_trace(go.Bar(
-        name=comparison_player_data["full_name"],
-        x=stat_names,
-        y=player_b_values,
-        text=[f"{value:.2f}" for value in player_b_values],
-        textposition="outside"
-    ))
+    fig_bar.add_trace(
+        go.Bar(
+            name=comparison_player_data["full_name"],
+            x=stat_names,
+            y=player_b_values,
+            text=[f"{value:.2f}" for value in player_b_values],
+            textposition="outside",
+        )
+    )
 
     fig_bar.update_layout(
         barmode="group",
@@ -418,13 +441,16 @@ for group_name, stats in comparison_groups.items():
             yanchor="bottom",
             y=1.02,
             xanchor="left",
-            x=0
+            x=0,
         ),
-        margin=dict(t=65, b=60),
+        margin=dict(
+            t=65,
+            b=60,
+        ),
     )
 
     st.plotly_chart(
         fig_bar,
         width="stretch",
-        config={"displayModeBar": False}
+        config={"displayModeBar": False},
     )
