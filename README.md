@@ -246,4 +246,4 @@ Potential directions for further development include:
 
 ## Author
 
-Created as a personal football analytics portfolio project, combining Python, data analysis, machine learning techniques, and interactive visualization.
+Created as a personal football analytics portfolio project, combining Python, data analysis, statistical similarity methods, and interactive visualization.
